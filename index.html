@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Habit Loop Coach</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #121212;
+            color: #E0E0E0;
+        }
+        .container {
+            max-width: 800px;
+        }
+        .message-bubble {
+            border-radius: 20px;
+            padding: 1rem;
+            max-width: 80%;
+            word-wrap: break-word;
+        }
+        .user-bubble {
+            background-color: #3B82F6;
+            margin-left: auto;
+        }
+        .ai-bubble {
+            background-color: #4B5563;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.7);
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background-color: #2D3748;
+            border-radius: 1rem;
+            padding: 2rem;
+            text-align: center;
+        }
+        .dashboard-card {
+            background-color: #1F2937;
+            border-radius: 1rem;
+            padding: 1.5rem;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- Modal for messages -->
+    <div id="messageModal" class="modal">
+        <div class="modal-content">
+            <h3 id="modalTitle" class="text-2xl font-bold mb-4 text-white"></h3>
+            <p id="modalMessage" class="mb-6"></p>
+            <button id="modalCloseBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-full transition duration-300">Close</button>
+        </div>
+    </div>
+
+    <main class="flex-grow container mx-auto p-4 flex flex-col items-center">
+
+        <!-- Header -->
+        <header class="w-full flex justify-between items-center py-6 px-4 mb-4">
+            <h1 class="text-3xl font-bold text-gray-200">The Habit Loop Coach</h1>
+            <div class="flex items-center space-x-4">
+                <button id="dashboardBtn" class="bg-gray-700 text-gray-300 hover:bg-gray-600 rounded-full py-2 px-4 transition duration-300">Dashboard</button>
+                <div class="flex items-center text-sm">
+                    <span class="mr-2">UserID:</span>
+                    <span id="userIdDisplay" class="font-mono text-xs bg-gray-700 text-gray-400 rounded-lg p-2">Loading...</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main View: Chat Interface -->
+        <div id="chatView" class="w-full h-[600px] flex flex-col dashboard-card p-6">
+            <div id="chatMessages" class="flex-grow overflow-y-auto mb-4 space-y-4 pr-2">
+                <!-- Chat messages will be appended here by JS -->
+            </div>
+            <div class="flex items-center space-x-4">
+                <input type="text" id="userInput" class="flex-grow bg-gray-700 rounded-full px-5 py-3 placeholder-gray-400 text-white focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Ask your coach how you're feeling...">
+                <button id="sendBtn" class="bg-blue-600 hover:bg-blue-700 text-white rounded-full p-4 transition duration-300">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Dashboard View -->
+        <div id="dashboardView" class="w-full hidden flex-col dashboard-card p-6">
+            <h2 class="text-2xl font-bold text-gray-200 mb-6">Your Progress Dashboard</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- Habit Loop Cards -->
+                <div class="bg-gray-800 rounded-xl p-6 text-center shadow-lg">
+                    <h3 class="text-lg font-bold mb-2 text-blue-400">Habit Loops Completed</h3>
+                    <p id="habitLoopsCount" class="text-5xl font-extrabold text-white">0</p>
+                    <p class="text-sm text-gray-400 mt-2">Total positive loops completed</p>
+                </div>
+                <div class="bg-gray-800 rounded-xl p-6 text-center shadow-lg">
+                    <h3 class="text-lg font-bold mb-2 text-green-400">Last Routine</h3>
+                    <p id="lastRoutine" class="text-xl font-bold text-white truncate">None yet</p>
+                    <p class="text-sm text-gray-400 mt-2">Your most recent positive action</p>
+                </div>
+                <div class="bg-gray-800 rounded-xl p-6 text-center shadow-lg">
+                    <h3 class="text-lg font-bold mb-2 text-purple-400">Streak</h3>
+                    <p id="streakCount" class="text-5xl font-extrabold text-white">0</p>
+                    <p class="text-sm text-gray-400 mt-2">Consecutive daily habits</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth;
+        let userId;
+
+        if (Object.keys(firebaseConfig).length > 0) {
+            const app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+        } else {
+            console.error('Firebase config is missing.');
+        }
+
+        const chatView = document.getElementById('chatView');
+        const dashboardView = document.getElementById('dashboardView');
+        const dashboardBtn = document.getElementById('dashboardBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const userInput = document.getElementById('userInput');
+        const chatMessages = document.getElementById('chatMessages');
+        const userIdDisplay = document.getElementById('userIdDisplay');
+        const modal = document.getElementById('messageModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const modalCloseBtn = document.getElementById('modalCloseBtn');
+        const habitLoopsCount = document.getElementById('habitLoopsCount');
+        const lastRoutineDisplay = document.getElementById('lastRoutine');
+        const streakCount = document.getElementById('streakCount');
+
+        const AI_RESPONSE_MAPPINGS = {
+            "stressed": "That sounds like a tough day. Let's try a 5-minute deep breathing exercise to reset. It can really help calm the nervous system.",
+            "sad": "I'm sorry to hear that. Sometimes a short walk outside can help shift our perspective. Let's aim for a quick 10-minute walk.",
+            "bored": "Feeling bored is a common cue for unhealthy snacking. How about we try a creative routine? Maybe learn a new stretch or a quick new recipe?",
+            "tired": "Listening to your body is crucial. A light, restorative yoga session might be what you need instead of a heavy workout. Let's prioritize rest and recovery.",
+            "angry": "Channeling that energy into something positive can be powerful. A quick burst of intense cardio, like jumping jacks for 30 seconds, can really help. Would you like to try that?",
+            "default": "I'm here to listen. How are you feeling right now? Tell me a little more about what's going on."
+        };
+
+        const POSITIVE_ROUTINES = {
+            "stressed": "5-minute deep breathing exercise",
+            "sad": "10-minute walk outside",
+            "bored": "learning a new stretch or recipe",
+            "tired": "light, restorative yoga session",
+            "angry": "a quick burst of intense cardio"
+        };
+        
+        // Modal functions
+        function showModal(title, message) {
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            modal.style.display = 'flex';
+        }
+
+        modalCloseBtn.onclick = function() {
+            modal.style.display = 'none';
+        }
+
+        // Chat UI functions
+        function addMessage(text, isUser) {
+            const messageDiv = document.createElement('div');
+            messageDiv.classList.add('message-bubble', isUser ? 'user-bubble' : 'ai-bubble');
+            messageDiv.textContent = text;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        // Gemini API call to get a dynamic, empathetic response
+        async function getGeminiResponse(prompt) {
+            const systemPrompt = `You are a compassionate, empathetic, Gen Z-focused AI health coach. Your goal is to provide a helpful, context-aware, and motivating response to the user's emotional state. Your response should be friendly and encouraging. The user input is: "${prompt}"`;
+            const apiKey = ""; 
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: systemPrompt }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                console.error('API call failed:', response.status, response.statusText);
+                return "default";
+            }
+            const data = await response.json();
+            const candidate = data.candidates?.[0];
+            const text = candidate?.content?.parts?.[0]?.text?.trim() || AI_RESPONSE_MAPPINGS["default"];
+            
+            return text;
+        }
+
+        // Gemini API call to extract a specific routine for logging
+        async function getDynamicRoutine(aiResponse) {
+            const systemPrompt = `Given the following text from a health coach, extract only the specific health routine or action mentioned. For example, if the text is "Let's try a 5-minute deep breathing exercise to reset.", you should respond with "5-minute deep breathing exercise". If no clear routine is mentioned, respond with "Positive chat session". Respond with only the name of the routine, and nothing else. The text is: "${aiResponse}"`;
+            const apiKey = ""; 
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: systemPrompt }] }],
+                tools: [{ "google_search": {} }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+            };
+            
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                console.error('API call for routine extraction failed:', response.status, response.statusText);
+                return "Positive chat session";
+            }
+            const data = await response.json();
+            const candidate = data.candidates?.[0];
+            const text = candidate?.content?.parts?.[0]?.text?.trim() || "Positive chat session";
+
+            return text;
+        }
+
+        // Main logic
+        function signIn() {
+            if (!auth) {
+                showModal('Error', 'Firebase is not configured correctly. Please check your setup.');
+                return;
+            }
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    userIdDisplay.textContent = userId.substring(0, 8) + '...';
+                    addMessage("Hey, I'm your Habit Loop Coach. Tell me how you're feeling right now.", false);
+                    listenForUserData();
+                } else {
+                    try {
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (error) {
+                        console.error("Sign in failed:", error);
+                        showModal('Authentication Error', 'Failed to sign in. Please try again.');
+                    }
+                }
+            });
+        }
+
+        async function listenForUserData() {
+            if (!db) return;
+            const docRef = doc(db, `artifacts/${appId}/users/${userId}/habits/data`);
+            onSnapshot(docRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    habitLoopsCount.textContent = data.count || 0;
+                    lastRoutineDisplay.textContent = data.lastRoutine || "None yet";
+                    streakCount.textContent = data.streak || 0;
+                }
+            });
+        }
+
+        async function updateUserData(newLoop) {
+            if (!db) return;
+            const userDocRef = doc(db, `artifacts/${appId}/users/${userId}/habits/data`);
+            const today = new Date().toISOString().split('T')[0];
+
+            try {
+                const docSnap = await getDoc(userDocRef);
+                let currentData = docSnap.exists() ? docSnap.data() : { count: 0, lastRoutine: "None yet", streak: 0, lastUpdated: "" };
+                
+                let currentStreak = currentData.streak;
+                const yesterday = new Date();
+                yesterday.setDate(yesterday.getDate() - 1);
+                const yesterdayDateString = yesterday.toISOString().split('T')[0];
+
+                if (currentData.lastUpdated === today) {
+                    // Do not increment streak or count if already updated today
+                    showModal('Whoa!', "You've already logged a habit today. Don't worry, we'll keep tracking!");
+                    return;
+                } else if (currentData.lastUpdated === yesterdayDateString) {
+                    currentStreak += 1;
+                } else {
+                    currentStreak = 1;
+                }
+                
+                const newCount = (currentData.count || 0) + 1;
+                const newRoutine = newLoop;
+
+                await setDoc(userDocRef, {
+                    count: newCount,
+                    lastRoutine: newRoutine,
+                    streak: currentStreak,
+                    lastUpdated: today
+                });
+
+                showModal('Success!', `You've completed a habit loop! Your new streak is ${currentStreak}. Keep it up!`);
+                await logInteraction(newLoop);
+
+            } catch (e) {
+                console.error("Error updating user data:", e);
+                showModal('Error', 'Failed to update your progress. Please try again.');
+            }
+        }
+
+        async function logInteraction(routine) {
+            if (!db) return;
+            const interactionsColRef = collection(db, `artifacts/${appId}/users/${userId}/interactions`);
+            await addDoc(interactionsColRef, {
+                type: 'positive_habit_loop',
+                routine: routine,
+                timestamp: new Date()
+            });
+        }
+
+        // Event Listeners
+        sendBtn.addEventListener('click', async () => {
+            const text = userInput.value.trim();
+            if (text === '') return;
+
+            addMessage(text, true);
+            userInput.value = '';
+
+            const aiResponse = await getGeminiResponse(text);
+            
+            addMessage(aiResponse, false);
+
+            const dynamicRoutine = await getDynamicRoutine(aiResponse);
+            await updateUserData(dynamicRoutine);
+        });
+
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendBtn.click();
+            }
+        });
+
+        dashboardBtn.addEventListener('click', () => {
+            if (chatView.classList.contains('hidden')) {
+                chatView.classList.remove('hidden');
+                chatView.classList.add('flex');
+                dashboardView.classList.add('hidden');
+                dashboardView.classList.remove('flex');
+                dashboardBtn.textContent = 'Dashboard';
+            } else {
+                chatView.classList.add('hidden');
+                chatView.classList.remove('flex');
+                dashboardView.classList.remove('hidden');
+                dashboardView.classList.add('flex');
+                dashboardBtn.textContent = 'Chat';
+            }
+        });
+
+        // Initialize
+        signIn();
+
+    </script>
+</body>
+</html>
